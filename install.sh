@@ -107,7 +107,7 @@ print_header() {
   box_top
   box_empty
   printf "${CYAN}│${NC}   ${BOLD}T O O L S${NC}   CLI tool skills                       ${CYAN}│${NC}\n"
-  printf "${CYAN}│${NC}                for Claude Code (v0.2.1)             ${CYAN}│${NC}\n"
+  printf "${CYAN}│${NC}                for Claude Code (v0.2.2)             ${CYAN}│${NC}\n"
   box_empty
   box_separator
 }
@@ -172,101 +172,71 @@ check_claude_cli() {
   return 0
 }
 
-nuke_stale_cache() {
-  local cache_dir="$CLAUDE_DIR/plugins/cache/daviguides/tools"
-  if [ -d "$cache_dir" ]; then
-    rm -rf "$cache_dir"
-    status_ok "Stale plugin cache purged"
-  fi
-}
-
-fix_installed_plugins_registry() {
-  local registry="$CLAUDE_DIR/plugins/installed_plugins.json"
-  [ -f "$registry" ] || return 0
-
-  local current_version
-  current_version=$(python3 -c "
-import json
-with open('$TMP_DIR/.claude-plugin/plugin.json') as f:
-    print(json.load(f)['version'])
-" 2>/dev/null) || return 0
-
-  python3 -c "
-import json, datetime
-
-registry_path = '$registry'
-version = '$current_version'
-cache_path = '$CLAUDE_DIR/plugins/cache/daviguides/tools/' + version
-
-with open(registry_path) as f:
-    data = json.load(f)
-
-plugins = data.get('plugins', {})
-key = 'tools@daviguides'
-now = datetime.datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%S.000Z')
-
-if key in plugins and len(plugins[key]) > 0:
-    entry = plugins[key][0]
-    if entry.get('version') != version or entry.get('installPath') != cache_path:
-        entry['version'] = version
-        entry['installPath'] = cache_path
-        entry['lastUpdated'] = now
-        with open(registry_path, 'w') as f:
-            json.dump(data, f, indent=2)
-        print('UPDATED')
-    else:
-        print('ALREADY_CURRENT')
-else:
-    print('NOT_FOUND')
-" 2>/dev/null
-}
-
 setup_marketplace() {
-  if ! check_claude_cli; then
+  if ! command -v claude >/dev/null 2>&1; then
+    status_warn "Claude CLI not found, skipping marketplace"
     return 0
   fi
 
-  nuke_stale_cache
+  local marketplace="${PLUGIN_IDENTIFIER#*@}"
+  local pid
 
-  # Add marketplace
-  claude plugin marketplace add "$MARKETPLACE_URL" >/dev/null 2>&1 &
-  local pid=$!
-  spinner $pid "Setting up marketplace..."
-  wait $pid && status_ok "Marketplace configured" || status_info "Marketplace already configured"
-
-  # Update marketplace cache
-  claude plugin marketplace update daviguides >/dev/null 2>&1 &
+  # `marketplace add` is a no-op when the marketplace exists and leaves its
+  # clone at the old commit, so always refresh it afterwards.
+  claude plugin marketplace add "$MARKETPLACE_URL" >/dev/null 2>&1 || true
+  claude plugin marketplace update "$marketplace" >/dev/null 2>&1 &
   pid=$!
-  spinner $pid "Updating marketplace cache..."
-  wait $pid && status_ok "Marketplace cache updated" || status_info "Cache update skipped"
-
-  # Install plugin
-  claude plugin install "$PLUGIN_IDENTIFIER" >/dev/null 2>&1 &
-  pid=$!
-  spinner $pid "Installing plugin..."
-  wait $pid && status_ok "Plugin installed: $PLUGIN_IDENTIFIER" || status_warn "Plugin install failed"
-
-  local result
-  result=$(fix_installed_plugins_registry)
-  if [ "$result" = "UPDATED" ]; then
-    status_ok "Registry updated to current version"
-    local current_version
-    current_version=$(python3 -c "import json; print(json.load(open('$TMP_DIR/.claude-plugin/plugin.json'))['version'])" 2>/dev/null)
-    if [ -n "$current_version" ]; then
-      local versioned_cache="$CLAUDE_DIR/plugins/cache/daviguides/tools/$current_version"
-      rm -rf "$CLAUDE_DIR/plugins/cache/daviguides/tools"
-      mkdir -p "$versioned_cache"
-      if command -v rsync >/dev/null 2>&1; then
-        rsync -a "$TMP_DIR"/ "$versioned_cache"/ --exclude .git
-      else
-        cp -R "$TMP_DIR"/* "$versioned_cache"/
-        cp -R "$TMP_DIR"/.claude-plugin "$versioned_cache"/
-      fi
-      status_ok "Cache rebuilt at $current_version"
-    fi
-  elif [ "$result" = "ALREADY_CURRENT" ]; then
-    status_info "Registry already current"
+  spinner $pid "Refreshing marketplace..."
+  if ! wait $pid; then
+    status_error "Marketplace refresh failed: $marketplace"
+    exit 1
   fi
+  status_ok "Marketplace refreshed: $marketplace"
+
+  # `plugin install` is a no-op when the plugin is already installed; only
+  # `plugin update` moves the cache to the released version.
+  local action="install"
+  if claude plugin list 2>/dev/null | grep -qF "$PLUGIN_IDENTIFIER"; then
+    action="update"
+  fi
+  claude plugin "$action" "$PLUGIN_IDENTIFIER" >/dev/null 2>&1 &
+  pid=$!
+  spinner $pid "Running plugin $action..."
+  if ! wait $pid; then
+    status_error "Plugin $action failed: $PLUGIN_IDENTIFIER"
+    exit 1
+  fi
+
+  verify_plugin_cache
+}
+
+verify_plugin_cache() {
+  # The released source is the fresh clone in $TMP_DIR: the installed
+  # version and commit must match it, or the cache is stale.
+  local expected_version expected_sha report
+  expected_version=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['version'])" "$TMP_DIR/.claude-plugin/plugin.json")
+  expected_sha=$(git -C "$TMP_DIR" rev-parse HEAD)
+  if ! report=$(python3 - "$CLAUDE_DIR/plugins/installed_plugins.json" "$PLUGIN_IDENTIFIER" "$expected_version" "$expected_sha" <<'PY'
+import json, sys
+path, plugin_id, version, sha = sys.argv[1:5]
+entries = json.load(open(path)).get("plugins", {}).get(plugin_id, [])
+if not entries:
+    print(f"not installed: {plugin_id}")
+    sys.exit(1)
+entry = entries[0]
+problems = []
+if entry.get("version") != version:
+    problems.append(f"version {entry.get('version')} != {version}")
+if entry.get("gitCommitSha") and entry.get("gitCommitSha") != sha:
+    problems.append(f"sha {entry.get('gitCommitSha', '')[:7]} != {sha[:7]}")
+print("; ".join(problems) or f"{version} @ {sha[:7]}")
+sys.exit(1 if problems else 0)
+PY
+  ); then
+    status_error "Plugin cache is stale: $report"
+    exit 1
+  fi
+  status_ok "Plugin cache verified: $report"
 }
 
 box_title() {

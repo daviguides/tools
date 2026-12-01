@@ -77,11 +77,19 @@ git push && git push origin vX.Y.Z
 
 install.sh clones from the GitHub remote, so the push in step 2 must land first.
 
-### 4. Verify cache is not stale
+### 4. Verify the cache matches the release
+
+install.sh refreshes the marketplace (`claude plugin marketplace update daviguides`),
+runs `claude plugin update` (`install` the first time), and exits non-zero unless
+`installed_plugins.json` records the released version and commit. Confirm independently:
 
 ```bash
-diff <(ls -lR ~/.claude/tools/) <(ls -lR tools/)
-ls ~/.claude/plugins/cache/daviguides/tools/
+claude plugin list | grep -A1 "tools@daviguides"    # Version: X.Y.Z
+python3 -c "import json,os; print(json.load(open(os.path.expanduser('~/.claude/plugins/installed_plugins.json')))['plugins']['tools@daviguides'][0]['gitCommitSha'])"
+git rev-parse "vX.Y.Z^{commit}"                        # must match the sha above
+```
+
+Do NOT report done while version or commit differ.
 
 # If stale
 rm -rf ~/.claude/plugins/cache/daviguides/tools/ ~/.claude/tools/
