@@ -107,7 +107,7 @@ print_header() {
   box_top
   box_empty
   printf "${CYAN}│${NC}   ${BOLD}T O O L S${NC}   CLI tool skills                       ${CYAN}│${NC}\n"
-  printf "${CYAN}│${NC}                for Claude Code (v0.3.0)             ${CYAN}│${NC}\n"
+  printf "${CYAN}│${NC}                for Claude Code (v0.3.1)             ${CYAN}│${NC}\n"
   box_empty
   box_separator
 }

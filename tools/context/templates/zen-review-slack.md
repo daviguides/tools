@@ -18,7 +18,7 @@ Pick the line that matches the posted reviews. `\|` is the table's escaped pipe:
 |---|---|
 | Any review is `REQUEST_CHANGES` | `Hey <first_name>, I reviewed your PR <<pr_url>\|#<n>>: a few things to fix before merge, details inline.` |
 | Only `COMMENT` reviews | `Hey <first_name>, I reviewed your PR <<pr_url>\|#<n>>: nothing blocking, a few notes inline.` |
-| `APPROVE` | `Hey <first_name>, your PR <<pr_url>\|#<n>> is approved.` |
+| `APPROVE` | `Hey <first_name>, your PR <<pr_url>\|#<n>> is approved :white_check_mark:` |
 
 ## Example
 
