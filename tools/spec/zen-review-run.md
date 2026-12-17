@@ -8,7 +8,8 @@ Commands, flags, YAML fields and lens internals live in the usage guide (`tools/
 
 ## Invocation Boundary
 
-- The agent MUST run zen-review ONLY when the user invoked `/tools:zen-review run` or explicitly said to run it.
+- The agent MUST run zen-review ONLY when the user invoked `/tools:zen-review run`, `/tools:zen-review pr <N>`, or explicitly said to run it.
+- Outside those, the user runs zen-review in their own terminal: the agent assembles the commands (Recipes in the guide) and waits for the YAML paths.
 - "How do I run", "check how it runs", "verify how it is used" MUST be answered from the usage guide. Running is a VIOLATION.
 - `/tools:zen-review usage` MUST NOT execute any zen-review command.
 
@@ -53,22 +54,47 @@ The agent MUST analyze the stored YAMLs, not relay them. A count of issues is NO
 
 ## Posting
 
-Posting happens ONLY after the user approves the exact text. Message wording follows the project's communication rules and the fala plugin; this spec does not restate them.
+Under `run`, posting happens ONLY after the user approves the exact text. Under `pr <N>` the user waived that approval (see `zen-review-pr.md`); every other rule below still applies. Message wording follows the project's communication rules and the fala plugin.
 
-- One call: `gh api -X POST repos/<owner>/<repo>/pulls/<N>/reviews --input <payload.json>` with `commit_id`, `event`, `body`, `comments`.
-- `event`: `REQUEST_CHANGES` when any Must exists; else `COMMENT`.
-- **Inline comments are ALWAYS ranges**: `start_line` + `line`, `start_side` and `side` = `RIGHT`, covering the whole block the comment discusses. A single-line anchor is a VIOLATION.
-- Every range MUST lie inside the PR diff. The agent MUST check each range against the `patch` of `pulls/<N>/files` before posting.
-- A finding whose file or lines are not in the diff goes to the body, never inline.
-- Each inline comment opens with its class: `**Must:**`, `**Nice:**` or `**Nit:**`.
-- The body has three sections, in order: **Must**, **Nice**, **Nit**. Each lists every finding of its class with `path:start-end`, including the inline ones (the Nit section is the summary of the inline nits).
-- Before posting, the agent MUST confirm the PR head still equals `commit_id`. After posting, MUST confirm the review state and the number of inline comments GitHub recorded.
+### Two reviews
+- The standard lens and the AI lens are posted as **two separate reviews**: standard first, AI second. The AI review is the user reviewing as AI approver.
+- A finding present in both lenses goes inline in the standard review only. The AI review cites it in its body as "already raised in my earlier review", with no new inline.
+- A finding already posted by the user in an earlier review of the same PR (`pulls/<N>/comments` by the user's login) is never posted inline again; it is cited the same way.
+- A lens with no Must, Nice or Nit after analysis posts no review.
+
+### Call and event
+- One call per review: `gh api -X POST repos/<owner>/<repo>/pulls/<N>/reviews --input <payload.json> 2>/dev/null` with `commit_id`, `event`, `body`, `comments`.
+- `event`: `REQUEST_CHANGES` when that review has any Must; else `COMMENT`.
+
+### Inline comments
+- Every finding is its own inline comment. A single comment listing many findings is a VIOLATION.
+- **Inline comments are ALWAYS ranges**: `start_line` + `line`, `start_side` and `side` = `RIGHT`, covering the whole sentence or block the comment discusses. A single-line anchor is a VIOLATION.
+- The range MUST sit on the exact lines of the problem, read at the head. The YAML `line`/`end_line` is a hint, not the anchor: the first line of the YAML range is often the wrong one.
+- Every range MUST lie inside the PR diff. The agent MUST check each range against the `patch` of `pulls/<N>/files` before posting. A finding whose file or lines are not in the diff goes to the body, never inline.
+- Each inline comment opens with its class (`**Must:**`, `**Nice:**`, `**Nit:**`), then quotes the code it discusses in a fenced code block taken from the head, then the problem and a concrete suggestion. An empty or truncated code block is a VIOLATION.
+- Nits go inline too: the author (and their agent) fixes them without extra context.
+
+### Body
+- Sections in order: **Must**, **Nice**, **Nit**; an empty section is omitted. Each lists every finding of its class with `path:start-end`, inline ones included, plus the out-of-diff findings and the "already raised" citations.
+- The summary lives in the review body, never in a separate issue comment (a separate comment lands mid-thread).
+
+### Text
+- English, written as the user's own review.
+- No internal terms outside code blocks: zen-review, tool, lens, runner, verifier, predetect, consensus, model names (Opus, Sonnet, Haiku, Claude, codex, agy, Gemini, GPT). No em-dash anywhere. The agent MUST lint every payload for both before posting.
+- A product question that is not the author's to answer stays out of the review and goes to the project's docs.
+
+### Before and after posting
+- Before posting, the agent MUST confirm the PR head still equals `commit_id`.
+- After posting, the agent MUST read the comments back from `pulls/<N>/comments` filtered by `pull_request_review_id` (the `reviews/<id>/comments` endpoint omits `start_line`) and confirm review state, number of inline comments, every range, and that every inline opens with its code block.
+- Never read a PR through `gh pr view` into a file or parser: it prints a hint on stderr that contaminates the output. Use `gh api ... 2>/dev/null`.
 
 ## After the Author's Fixes
 
-- Reply to each inline comment of the review (`pulls/<N>/comments/<id>/replies`): `Fixed in <sha>: <what>` or `Not in this PR: <why>, follow-up`.
+- Read the new commits at the head and re-verify each finding (every copy, when the fix touches twin files).
+- Reply to each inline comment of the review (`pulls/<N>/comments/<id>/replies`): `Resolved in <sha>: <what changed>` for a Must, `Resolved, thanks.` for the rest, `Not in this PR: <why>, follow-up` when deferred.
 - A Must fixed outside any inline comment is stated in the approval body.
-- Approve with `event=APPROVE` on the current head, body = what was fixed (with SHAs) and the follow-ups left open.
+- Approve with `event=APPROVE` on the current head, posted last in the thread, body = what was fixed (with SHAs) and the follow-ups left open.
+- Each API reply shows on the PR as its own "Commented" review; that is how GitHub records it.
 - Replies and approval are posted only when the user asked for them.
 
 ## Validation Rules
@@ -77,5 +103,6 @@ A run is compliant if:
 - It was explicitly requested.
 - It ran with `< /dev/null` from the right clone and gh account, with `--profile production` on PR targets.
 - The AI lens ran on every `pr:`/`branch:` target, with `-b` = PR base, unless the user skipped it.
-- Nothing was posted by zen-review; nothing was posted by the agent without the user's approval of the exact text.
+- Nothing was posted by zen-review; under `run`, nothing was posted by the agent without the user's approval of the exact text.
+- Posted reviews follow Posting: two reviews, ranges inside the diff on the exact lines, code quoted, no internal terms, no em-dash, read back.
 - The report cites the stored YAML paths and exit codes and covers shown and filtered issues.

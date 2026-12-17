@@ -17,9 +17,11 @@ tools/
 ├── .claude-plugin/plugin.json
 ├── tools/                              # Bundle, installed to ~/.claude/tools/
 │   ├── spec/zen-review-run.md          # Normative run rules
+│   ├── spec/zen-review-pr.md           # Normative rules of the pr verb
 │   ├── context/guides/zen-review.md    # Usage guide (what, why, how)
+│   ├── context/templates/zen-review-slack.md  # Slack DM sent by pr
 │   └── prompts/zen-review.md           # Loader: @ guide + @ spec
-├── skills/zen-review/SKILL.md          # /tools:zen-review usage|run
+├── skills/zen-review/SKILL.md          # /tools:zen-review usage|run|pr
 ├── CLAUDE.md
 ├── README.md
 ├── install.sh
@@ -42,6 +44,7 @@ tools/
 |---|---|---|
 | `/tools:zen-review usage` | "zen-review", "como roda/usa o zen-review" | Explain zen-review. Executes nothing |
 | `/tools:zen-review run [target] [flags]` | "rode o zen-review", "zen-review run", "lens ai" | Run standard + AI lens, analyze, post via gh api after approval |
+| `/tools:zen-review pr <N>` | "zen-review pr 1234" | Colleague's PR end to end: both lenses, analysis, two reviews posted, author notified on Slack. No approval stop |
 
 ---
 
@@ -50,6 +53,8 @@ tools/
 - **baliza**: security review beacons consumed by zen-review's security lens. Tools runs the CLI; baliza is the knowledge it uses.
 - **zazen**, **shodo**: the standards zen-review checks against. Tools does not restate them.
 - **consult**: second opinions across models. Unrelated to running CLIs.
+- **fala**: drafting rules and Slack mrkdwn format. The `pr` Slack template follows them; the DM IDs live in the project's communication file, not here.
+- **memo**: `pr` ends with `/memo:save-log`.
 
 ---
 

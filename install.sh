@@ -107,7 +107,7 @@ print_header() {
   box_top
   box_empty
   printf "${CYAN}│${NC}   ${BOLD}T O O L S${NC}   CLI tool skills                       ${CYAN}│${NC}\n"
-  printf "${CYAN}│${NC}                for Claude Code (v0.2.2)             ${CYAN}│${NC}\n"
+  printf "${CYAN}│${NC}                for Claude Code (v0.3.0)             ${CYAN}│${NC}\n"
   box_empty
   box_separator
 }
@@ -256,6 +256,7 @@ print_next_steps() {
   box_heading "Next Steps"
   box_text "/tools:zen-review usage   How zen-review works"
   box_text "/tools:zen-review run     Review + AI lens"
+  box_text "/tools:zen-review pr <N>  Colleague PR end to end"
   box_empty
 }
 
